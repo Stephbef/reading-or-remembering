@@ -1,0 +1,30 @@
+{
+ "model": "O7",
+ "path": "<models_root>/models/OLMo-2-1124-7B-Instruct",
+ "n_param": 7298617344,
+ "device": "cuda",
+ "dtype": "torch.bfloat16",
+ "budget": 24000,
+ "torch": "2.7.1+cu126",
+ "mode": "full",
+ "corpus": "P5",
+ "views": [
+  "opin"
+ ],
+ "vote_votesP6_P5_O7.jsonl": {
+  "n": 15424,
+  "tokens": 14316502,
+  "seconds": 1352.8854160308838,
+  "tok_per_s": 10582.198485073463,
+  "tokens_total": 14294340,
+  "yes_ids": [
+   7566,
+   9642
+  ],
+  "no_ids": [
+   2360,
+   2822
+  ],
+  "example": "<|endoftext|><|system|>\nYou are a careful information extraction system.\n<|user|>\nInstruction: read the given information and answer the corresponding question.\n\nBob said, “German Cup preview: Bayern set to beat Stuttgart. Bayern Munich is set to crown a spectacular season by bagging a third title in addition to their Bundesliga and Champions League wins. They face Stuttgart in Berlin for the final of the German Cup . \"It is more than a trophy we can win. We can write history,\" said Bayern midfielder Thomas Müller . It's true: no German team has ever managed to win the Bundesliga , the German Cup and the Champions League in one season. Bayern are one win away from becoming the first. Bayern are going into the Cup final as the clear favorites, even though they have to do without their Brazilian defender Dante and midfielder Luis Gustavo , who have been called to play for their national team this week. But Stuttgart is not planning to let Bayern have free reign of the pitch. Coach Bruno Labbadia 's team has played a disappointing season, ending up in twelfth place. But now they are set to clinch a Europa League spot simply by having reached the final. It has been 16 years since Stuttgart last won the German Cup , but coach Labbadia is optimistic. \"We have our own talents which we can use cleverly against Bayern ,\" said the 47-year-old Labbadia , who has been on contract with Stuttgart since 2010 and has quite a bit to show for: He fought off relegation twice and managed to get Stuttgart into the Europa League for two seasons. Coaches eye the same prize As a player with Kaiserslautern , Labbadia won the German Cup in 1990, and as a coach with Leverkusen he reached the final in 2009 – and lost. In that respect he and Bayern 's Jupp Heynckes are on the same level: Heynckes has also only won the Cup as a player – 1973 with Mönchengladbach – but never as a coach. Both teams stand to gain financially. Champions League and Bundesliga winners Bayern Munich have already made 9"
+ }
+}

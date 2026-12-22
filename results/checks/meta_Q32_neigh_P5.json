@@ -1,0 +1,14 @@
+{
+ "model": "Q32",
+ "path": "<models_root>/Qwen2.5-32B-Instruct",
+ "n_param": 32763876352,
+ "device": "cuda",
+ "dtype": "torch.bfloat16",
+ "budget": 16000,
+ "torch": "2.7.1+cu126",
+ "mode": "neigh",
+ "corpus": "P5",
+ "views": [
+  "wang"
+ ]
+}

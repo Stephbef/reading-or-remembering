@@ -1,0 +1,30 @@
+{
+ "model": "O7",
+ "path": "<models_root>/models/OLMo-2-1124-7B-Instruct",
+ "n_param": 7298617344,
+ "device": "cuda",
+ "dtype": "torch.bfloat16",
+ "budget": 24000,
+ "torch": "2.7.1+cu126",
+ "mode": "full",
+ "corpus": "P4b",
+ "views": [
+  "opin"
+ ],
+ "vote_votesP6_P4b_O7.jsonl": {
+  "n": 19988,
+  "tokens": 6313435,
+  "seconds": 565.4749035835266,
+  "tok_per_s": 11164.8367770002,
+  "tokens_total": 6300097,
+  "yes_ids": [
+   7566,
+   9642
+  ],
+  "no_ids": [
+   2360,
+   2822
+  ],
+  "example": "<|endoftext|><|system|>\nYou are a careful information extraction system.\n<|user|>\nInstruction: read the given information and answer the corresponding question.\n\nBob said, “Vito Frazzi. Vito Frazzi ( 1 August 1888 – 7 July 1975 ) was an Italian neo - romantic composer . He was born in San Secondo Parmense , and studied at the Parma Conservatory , where he learnt composition from Guido Alberto Fano . From 1912 to 1958 he taught piano , harmony , counterpoint and composition at the Florence Conservatory ; there he came into contact with Ildebrando Pizzetti , who was director of the conservatory from 1917 to 1923 , and who influenced Frazzi 's compositional style . Frazzi also taught at the Accademia Musicale Chigiana from 1936 to 1963 . His students included Bruno Bartolozzi , Bruno Bettinelli , Valentino Bucchi , Luigi Dallapiccola and Angelo Francesco Lavagnino . He died in Florence on 7 July 1975 .”\n\nQ: In Bob's opinion, based on the given text, is the following statement true? Answer with Yes or No.\nStatement: Florence — located in the administrative territorial entity — Italian\n<|assistant|>\n"
+ }
+}

@@ -1,0 +1,19 @@
+{
+ "model": "O32",
+ "path": "<models_root>/OLMo-2-0325-32B-Instruct",
+ "n_param": 32234279936,
+ "device": "cuda",
+ "dtype": "torch.bfloat16",
+ "budget": 16000,
+ "torch": "2.7.1+cu126",
+ "mode": "check",
+ "corpus": "P5",
+ "views": [
+  "base",
+  "opin",
+  "probe",
+  "ren",
+  "strict",
+  "wang"
+ ]
+}

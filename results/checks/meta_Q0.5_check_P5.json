@@ -1,0 +1,19 @@
+{
+ "model": "Q0.5",
+ "path": "<models_root>/models/Qwen2.5-0.5B-Instruct",
+ "n_param": 494032768,
+ "device": "cuda",
+ "dtype": "torch.bfloat16",
+ "budget": 48000,
+ "torch": "2.7.1+cu126",
+ "mode": "check",
+ "corpus": "P5",
+ "views": [
+  "base",
+  "opin",
+  "probe",
+  "ren",
+  "strict",
+  "wang"
+ ]
+}

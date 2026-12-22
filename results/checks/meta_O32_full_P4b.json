@@ -1,0 +1,34 @@
+{
+ "model": "O32",
+ "path": "<models_root>/OLMo-2-0325-32B-Instruct",
+ "n_param": 32234279936,
+ "device": "cuda",
+ "dtype": "torch.bfloat16",
+ "budget": 16000,
+ "torch": "2.7.1+cu126",
+ "mode": "full",
+ "corpus": "P4b",
+ "views": [
+  "base",
+  "opin",
+  "probe",
+  "ren",
+  "strict"
+ ],
+ "vote_votesP6_P4b_O32.jsonl": {
+  "n": 91750,
+  "tokens": 26228539,
+  "seconds": 8931.935982227325,
+  "tok_per_s": 2936.4898105169223,
+  "tokens_total": 26205768,
+  "yes_ids": [
+   7566,
+   9642
+  ],
+  "no_ids": [
+   2360,
+   2822
+  ],
+  "example": "<|system|>\nYou are a careful information extraction system.\n<|user|>\nDocument title: Vito Frazzi\n\nDocument: Vito Frazzi ( 1 August 1888 – 7 July 1975 ) was an Italian neo - romantic composer . He was born in San Secondo Parmense , and studied at the Parma Conservatory , where he learnt composition from Guido Alberto Fano . From 1912 to 1958 he taught piano , harmony , counterpoint and composition at the Florence Conservatory ; there he came into contact with Ildebrando Pizzetti , who was director of the conservatory from 1917 to 1923 , and who influenced Frazzi 's compositional style . Frazzi also taught at the Accademia Musicale Chigiana from 1936 to 1963 . His students included Bruno Bartolozzi , Bruno Bettinelli , Valentino Bucchi , Luigi Dallapiccola and Angelo Francesco Lavagnino . He died in Florence on 7 July 1975 .\n\nDoes the document above explicitly state the following statement? Use only what is written in the document, not your own knowledge and not inferences from other facts. If the document does not explicitly state it, answer No. Answer with Yes or No.\nStatement: Florence — located in the administrative territorial entity — Italian\n<|assistant|>\n"
+ }
+}

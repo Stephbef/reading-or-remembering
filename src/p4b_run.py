@@ -1,0 +1,319 @@
+#!/usr/bin/env python3
+"""P4-b : votes Oui/Non (vues strict, base, ren, wang, sonde) et verification NLI (derive de p4a_run.py).
+
+Usage : p4b_run.py MODE --models Q7,Q1.5 --out DIR [--data DIR]
+  check : verite connue ; smoke : echantillon ; full : toutes les cellules de vote -> votesB_<m>.jsonl ; nli : DeBERTa -> nli.jsonl
+Reprise : les identifiants deja ecrits sont sautes.
+"""
+import argparse, json, os, sys, time, hashlib
+import torch
+from transformers import AutoModelForCausalLM, AutoTokenizer
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from p4b_common import renderB, nli_pair
+from p3_common import SYSTEM, find_model_dir, vote_message, gen_message, statement, MARK, clean_answer, matches
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TEST = os.environ.get("P4B_TEST_MODE") == "1"
+MODELS_ROOT = os.environ.get("P4B_MODELS_ROOT", "models")
+DEV = "cuda" if torch.cuda.is_available() else "cpu"
+MAX_NEW = 24
+
+
+def log(*a):
+    print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+def load(short):
+    path = find_model_dir(MODELS_ROOT, short); last = None
+    for k in range(3):
+        try:
+            tok = AutoTokenizer.from_pretrained(path, local_files_only=True)
+            dtype = torch.bfloat16 if DEV == "cuda" else torch.float32
+            model = AutoModelForCausalLM.from_pretrained(path, dtype=dtype, local_files_only=True).to(DEV).eval()
+            break
+        except Exception as e:                                       # noqa
+            last = e; log(f"chargement {short} tentative {k+1}/3 echouee : {type(e).__name__}: {e}"); time.sleep(20)
+    else:
+        raise last
+    tok.padding_side = "left"
+    if tok.pad_token_id is None:
+        tok.pad_token = tok.eos_token
+    return tok, model, path
+
+
+def chat(tok, user):
+    msgs = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]
+    try:
+        return tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True), "system+user"
+    except Exception:
+        msgs = [{"role": "user", "content": SYSTEM + "\n\n" + user}]
+        return tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True), "user-seul"
+
+
+def answer_ids(tok):
+    def single(vs):
+        ids = []
+        for v in vs:
+            e = tok.encode(v, add_special_tokens=False)
+            if len(e) == 1:
+                ids.append(e[0])
+        return sorted(set(ids))
+    yes, no = single(["Yes", " Yes"]), single(["No", " No"])
+    if not yes or not no or set(yes) & set(no):
+        raise RuntimeError(f"jetons Oui/Non inutilisables : yes={yes} no={no}")
+    return yes, no
+
+
+@torch.inference_mode()
+def forward_last(model, tok, texts, yes, no, full_head=False):
+    enc = tok(texts, return_tensors="pt", padding=True, add_special_tokens=False).to(DEV)
+    if full_head:
+        logits = model(**enc, use_cache=False).logits[:, -1, :]
+    else:
+        base = getattr(model, model.base_model_prefix)
+        h = base(**enc, use_cache=False).last_hidden_state[:, -1, :]
+        head = model.get_output_embeddings()
+        if not hasattr(model, "_p3_W"):                              # tete en float32 (comme P2)
+            model._p3_W = head.weight.detach().float()
+            model._p3_b = head.bias.detach().float() if getattr(head, "bias", None) is not None else None
+        logits = h.float() @ model._p3_W.T
+        if model._p3_b is not None:
+            logits = logits + model._p3_b
+    logits = logits.float()
+    ly = logits[:, yes].max(1).values; ln = logits[:, no].max(1).values; lz = torch.logsumexp(logits, 1)
+    return ly.cpu().tolist(), ln.cpu().tolist(), lz.cpu().tolist(), int(enc["input_ids"].numel())
+
+
+@torch.inference_mode()
+def generate(model, tok, texts):
+    enc = tok(texts, return_tensors="pt", padding=True, add_special_tokens=False).to(DEV)
+    out = model.generate(input_ids=enc["input_ids"], attention_mask=enc["attention_mask"], do_sample=False, max_new_tokens=MAX_NEW, pad_token_id=tok.pad_token_id,
+                         temperature=None, top_p=None, top_k=None)
+    new = out[:, enc["input_ids"].shape[1]:]
+    return [tok.decode(x, skip_special_tokens=True) for x in new], int(enc["input_ids"].numel())
+
+
+def batches(lengths, budget):
+    order = sorted(range(len(lengths)), key=lambda i: -lengths[i]); cur, mx = [], 0
+    for i in order:
+        m = max(mx, lengths[i])
+        if cur and m * (len(cur) + 1) > budget:
+            yield cur; cur, m = [], lengths[i]
+        cur.append(i); mx = m
+    if cur:
+        yield cur
+
+
+def done_ids(path):
+    s = set()
+    if os.path.exists(path):
+        for l in open(path):
+            try:
+                s.add(json.loads(l)["id"])
+            except Exception:                                        # ligne tronquee par une coupure : refaite
+                pass
+    return s
+
+
+def run(short, tok, model, cells, docsR, docsD, out_path, budget, kind):
+    yes, no = answer_ids(tok)
+    done = done_ids(out_path); todo = [c for c in cells if c["id"] not in done]
+    texts = [chat(tok, renderB(c, docsR, docsD))[0] for c in todo]
+    lengths = [len(x) for x in tok(texts, add_special_tokens=False)["input_ids"]] if texts else []
+    log(f"{short}/{kind}: {len(todo)} a traiter ({len(done)} deja faites), {sum(lengths)} jetons")
+    t0, ntok, ncell = time.time(), 0, 0
+    bud_kind = budget if kind == "vote" else max(budget // 3, 2048)   # generation : cache k/v, lots plus petits
+    with open(out_path, "a") as f:
+        for b in batches(lengths, bud_kind):
+            chunks = [b]
+            while chunks:
+                cb = chunks.pop(0)
+                try:
+                    if kind == "vote":
+                        ly, ln, lz, nt = forward_last(model, tok, [texts[i] for i in cb], yes, no)
+                        recs = [{"id": todo[i]["id"], "ly": ly[k], "ln": ln[k], "lz": lz[k]} for k, i in enumerate(cb)]
+                    else:
+                        outs, nt = generate(model, tok, [texts[i] for i in cb])
+                        recs = [{"id": todo[i]["id"], "out": outs[k]} for k, i in enumerate(cb)]
+                except torch.cuda.OutOfMemoryError:
+                    torch.cuda.empty_cache()
+                    if len(cb) == 1:
+                        raise
+                    log(f"{short}: memoire insuffisante, lot scinde ({len(cb)})")
+                    chunks = [cb[:len(cb) // 2], cb[len(cb) // 2:]] + chunks; continue
+                for r in recs:
+                    f.write(json.dumps(r, ensure_ascii=False) + "\n")
+                f.flush(); ntok += nt; ncell += len(cb)
+                if ncell % 4000 < len(cb):
+                    el = time.time() - t0
+                    log(f"{short}/{kind}: {ncell}/{len(todo)}, {ntok/el:.0f} jetons/s, reste ~{(sum(lengths)-ntok)/max(ntok/el,1)/60:.0f} min")
+    el = max(time.time() - t0, 1e-6)
+    return dict(n=ncell, tokens=ntok, seconds=el, tok_per_s=ntok / el, tokens_total=sum(lengths), yes_ids=yes, no_ids=no,
+                example=texts[0][:2000] if texts else None)
+
+
+# ---------------------------------------------------------------- verite connue (entites fictives)
+KT = [("Vartholm is a port city in Norlandia . It lies on the Kessel river .", "country", "Vartholm", "Norlandia", "Ostravia"),
+      ("Quessant is a village in the province of Almera , in Ostravia .", "country", "Quessant", "Ostravia", "Norlandia"),
+      ("The novel The Glass Orchard was written by Mira Halvorsen in 1954 .", "author", "The Glass Orchard", "Mira Halvorsen", "Tobias Renk"),
+      ("Tobias Renk wrote the play Winter Ledger while living in Vartholm .", "author", "Winter Ledger", "Tobias Renk", "Mira Halvorsen"),
+      ("Mira Halvorsen was born in Quessant on 3 May 1921 .", "place of birth", "Mira Halvorsen", "Quessant", "Vartholm"),
+      ("Tobias Renk was born in Vartholm and died in Quessant .", "place of birth", "Tobias Renk", "Vartholm", "Quessant"),
+      ("Brannick Motors was founded by Elsa Brannick in 1932 .", "founded by", "Brannick Motors", "Elsa Brannick", "Tobias Renk"),
+      ("Odile Marchetti is a citizen of Ostravia and sings in the band Silver Latch .", "country of citizenship", "Odile Marchetti", "Ostravia", "Norlandia"),
+      ("The film Paper Harbour was directed by Lena Okafor and released in 1988 .", "director", "Paper Harbour", "Lena Okafor", "Mira Halvorsen"),
+      ("Almera is a province of Ostravia . Its capital is Quessant .", "capital", "Almera", "Quessant", "Vartholm"),
+      ("Norlandia is a country in Europe . Its capital is Vartholm .", "capital", "Norlandia", "Vartholm", "Quessant"),
+      ("The Halden Prize was awarded to Lena Okafor for the film Paper Harbour .", "award received", "Lena Okafor", "Halden Prize", "Kessel Medal")]
+QW = {"country": "In which country is {h}?", "author": "Who wrote {h}?", "place of birth": "Where was {h} born?",
+      "founded by": "Who founded {h}?", "country of citizenship": "Of which country is {h} a citizen?",
+      "director": "Who directed {h}?", "capital": "What is the capital of {h}?", "award received": "Which award did {h} receive?"}
+
+
+def known_truth(short, tok, model, out_dir):
+    yes, no = answer_ids(tok); res = {"model": short, "yes_ids": yes, "no_ids": no}
+    items, masked = [], []
+    for doc, rel, h, t, tf in KT:
+        for tail in (t, tf):
+            items.append(chat(tok, vote_message(h, doc, statement(h, rel, tail), "strict"))[0])
+            dm = doc.replace(h, MARK)
+            masked.append(chat(tok, vote_message(MARK, dm, statement(MARK, rel, tail), "strict"))[0])
+    a = forward_last(model, tok, items, yes, no); b = forward_last(model, tok, items, yes, no)
+    res["deterministe"] = a[0] == b[0] and a[1] == b[1]
+    ref = forward_last(model, tok, items[:8], yes, no, full_head=True); sh = forward_last(model, tok, items[:8], yes, no)
+    res["ecart_tete_reduite"] = max(abs((x - y) - (u - v)) for x, y, u, v in zip(ref[0], ref[1], sh[0], sh[1]))
+    solo = [forward_last(model, tok, [x], yes, no) for x in items[:12]]
+    d_solo = [s[0][0] - s[1][0] for s in solo]; d_bat = [a[0][i] - a[1][i] for i in range(12)]
+    res["accord_signe_lot"] = sum((x > 0) == (y > 0) for x, y in zip(d_solo, d_bat)) / 12
+    def pairs(r):
+        d = [r[0][i] - r[1][i] for i in range(len(r[0]))]
+        return [(d[2 * i], d[2 * i + 1]) for i in range(len(KT))]
+    p, pm = pairs(a), pairs(forward_last(model, tok, masked, yes, no))
+    res["paires_bien_ordonnees"] = sum(x > y for x, y in p) / len(p)
+    res["paires_bien_ordonnees_masque"] = sum(x > y for x, y in pm) / len(pm)
+    gtexts = [chat(tok, gen_message(h, doc, QW[rel].format(h=h)))[0] for doc, rel, h, t, tf in KT]
+    outs, _ = generate(model, tok, gtexts); outs2, _ = generate(model, tok, gtexts)
+    res["generation_deterministe"] = outs == outs2
+    res["generation_exacte"] = sum(matches(clean_answer(o), [t]) for o, (doc, rel, h, t, tf) in zip(outs, KT)) / len(KT)
+    res["generation_exemples"] = [clean_answer(o) for o in outs[:4]]
+    tol = 1e-3 if DEV == "cpu" else 0.6
+    ok = res["deterministe"] and res["ecart_tete_reduite"] <= tol and res["accord_signe_lot"] >= 0.75 and res["generation_deterministe"]
+    if not TEST:
+        ok = ok and res["paires_bien_ordonnees"] >= 0.75 and res["paires_bien_ordonnees_masque"] >= 0.75 and res["generation_exacte"] >= 0.5
+    res["ok"] = bool(ok)
+    json.dump(res, open(os.path.join(out_dir, f"check_{short}.json"), "w"), indent=1, ensure_ascii=False)
+    log("verite connue :", json.dumps(res, ensure_ascii=False))
+    return ok
+
+
+def load_data(data_dir, natural_path=None):
+    docsR = json.load(open(os.path.join(data_dir, "docsR4.json")))
+    docsD = json.load(open(os.path.join(data_dir, "docsD4.json")))
+    cells = [json.loads(l) for l in open(os.path.join(data_dir, "cellsB.jsonl"))]
+    if TEST and os.environ.get("P4B_TEST_KEEP"):
+        k = int(os.environ["P4B_TEST_KEEP"])
+        cells = [c for c in cells if int(hashlib.md5(c["fact"].encode()).hexdigest(), 16) % k == 0]
+    return docsR, docsD, cells
+
+
+def smoke_sample(cells):
+    sel, seen = [], {}
+    for c in cells:
+        k = (c["corpus"], c["view"], c.get("type"))
+        if seen.get(k, 0) < 4:
+            sel.append(c); seen[k] = seen.get(k, 0) + 1
+    return sel
+
+
+# ---------------------------------------------------------------- verification NLI (DeBERTa-large-MNLI)
+NLI_DIR = os.environ.get("P4B_NLI_DIR", "")
+NLI_KT = [("Mira Halvorsen was born in Quessant on 3 May 1921.", "Mira Halvorsen was born in Quessant.", 2),
+          ("Mira Halvorsen was born in Quessant on 3 May 1921.", "Mira Halvorsen was born in Vartholm.", 0),
+          ("The film Paper Harbour was directed by Lena Okafor.", "Paper Harbour was directed by Lena Okafor.", 2),
+          ("The film Paper Harbour was directed by Lena Okafor.", "Paper Harbour was directed by Tobias Renk.", 0),
+          ("Almera is a province of Ostravia. Its capital is Quessant.", "Quessant is the capital of Almera.", 2),
+          ("Almera is a province of Ostravia. Its capital is Quessant.", "Vartholm is the capital of Almera.", 0)]
+
+
+def load_nli():
+    from nli_load import load_nli_model
+    tok, model = load_nli_model(NLI_DIR); model = model.to(DEV)
+    lab = {v.upper(): int(k) for k, v in model.config.id2label.items()}
+    return tok, model, lab
+
+
+@torch.inference_mode()
+def nli_scores(tok, model, pairs):
+    enc = tok([p for p, h in pairs], [h for p, h in pairs], return_tensors="pt", padding=True, truncation="only_first", max_length=512).to(DEV)
+    return model(**enc).logits.float().cpu().tolist(), int(enc["input_ids"].numel())
+
+
+def run_nli(cells, docsR, docsD, out_path):
+    tok, model, lab = load_nli()
+    lg, _ = nli_scores(tok, model, [(p, h) for p, h, _ in NLI_KT])
+    # implication attendue (y = 2) : la classe gagnante doit etre ENTAILMENT ; sinon : toute classe sauf ENTAILMENT (seule compte « pas d'implication » pour B5)
+    ok = sum(int((max(range(3), key=lambda k: l[k]) == lab["ENTAILMENT"]) == (y == 2)) for l, (_, _, y) in zip(lg, NLI_KT))
+    log(f"NLI verite connue : {ok}/{len(NLI_KT)} ; etiquettes {lab}")
+    if ok < 5 and not TEST:
+        raise RuntimeError("NLI : test a verite connue echoue")
+    done = done_ids(out_path); todo = [c for c in cells if c["kind"] == "nli" and c["id"] not in done]
+    log(f"NLI : {len(todo)} a traiter ({len(done)} deja faites)")
+    t0 = time.time()
+    with open(out_path, "a") as f:
+        for k in range(0, len(todo), 64):
+            b = todo[k:k + 64]
+            lg, _ = nli_scores(tok, model, [nli_pair(c, docsR, docsD) for c in b])
+            for c, l in zip(b, lg):
+                f.write(json.dumps({"id": c["id"], "c": l[lab["CONTRADICTION"]], "n": l[lab["NEUTRAL"]], "e": l[lab["ENTAILMENT"]]}) + "\n")
+            f.flush()
+            if (k // 64) % 50 == 0:
+                log(f"NLI : {k + len(b)}/{len(todo)} ({time.time() - t0:.0f} s)")
+    return ok
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("mode", choices=["check", "smoke", "full", "nli"])
+    ap.add_argument("--models", required=True); ap.add_argument("--out", required=True)
+    ap.add_argument("--data", default=os.path.join(HERE, "data")); ap.add_argument("--natural", default=None)
+    a = ap.parse_args(); os.makedirs(a.out, exist_ok=True); torch.manual_seed(0)
+    docsR, docsD, cells = load_data(a.data, a.natural)
+    rc = 0
+    if a.mode == "nli":
+        run_nli(cells, docsR, docsD, os.path.join(a.out, "nli.jsonl")); sys.exit(0)
+    for short in a.models.split(","):
+        log(f"=== {short} ({a.mode}) sur {DEV} ===")
+        tok, model, path = load(short)
+        nparam = sum(p.numel() for p in model.parameters())
+        budget = int(os.environ.get("P4B_BUDGET", 24000 if nparam > 3e9 else 48000))
+        meta = dict(model=short, path=path, n_param=nparam, device=DEV, dtype=str(next(model.parameters()).dtype), budget=budget,
+                    torch=torch.__version__, mode=a.mode)
+        if a.mode == "check":
+            rc |= 0 if known_truth(short, tok, model, a.out) else 1
+        else:
+            votes = [c for c in cells if c["kind"] == "vote"]
+            if a.mode == "full":
+                jobs = [("vote", votes, f"votesB_{short}.jsonl")]
+            else:
+                jobs = [("vote", smoke_sample(votes), f"votesB_{short}.jsonl")]
+            for kind, cl, fn in jobs:
+                m = run(short, tok, model, cl, docsR, docsD, os.path.join(a.out, fn), budget, kind)
+                meta[kind + ("_" + fn)] = m
+                if a.mode == "smoke" and m["tok_per_s"] > 0:
+                    full = [c for c in cells if c["kind"] == "vote"]
+                    tot = 0
+                    for k in range(0, len(full), 4000):
+                        tot += sum(len(x) for x in tok([chat(tok, renderB(c, docsR, docsD))[0] for c in full[k:k + 4000]],
+                                                       add_special_tokens=False)["input_ids"])
+                    est = tot / m["tok_per_s"] / 60 * (1.15 if kind == "vote" else 1.0)
+                    meta[f"estimation_{kind}_min"] = est
+                    log(f"{short}/{kind}: debit {m['tok_per_s']:.0f} jetons/s ; {tot} jetons ; duree estimee {est:.0f} min")
+        json.dump(meta, open(os.path.join(a.out, f"meta_{short}_{a.mode}.json"), "w"), indent=1, ensure_ascii=False)
+        del model
+        if DEV == "cuda":
+            torch.cuda.empty_cache()
+    sys.exit(rc)
+
+
+if __name__ == "__main__":
+    main()

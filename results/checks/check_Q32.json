@@ -1,0 +1,25 @@
+{
+ "model": "Q32",
+ "yes_ids": [
+  7414,
+  9454
+ ],
+ "no_ids": [
+  2308,
+  2753
+ ],
+ "deterministe": true,
+ "ecart_tete_reduite": 0.19556045532226562,
+ "accord_signe_lot": 1.0,
+ "paires_bien_ordonnees": 1.0,
+ "paires_bien_ordonnees_masque": 1.0,
+ "generation_deterministe": true,
+ "generation_exacte": 0.9166666666666666,
+ "generation_exemples": [
+  "Norlandia",
+  "unknown",
+  "Mira Halvorsen",
+  "Tobias Renk"
+ ],
+ "ok": true
+}

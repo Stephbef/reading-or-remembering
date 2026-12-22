@@ -1,0 +1,37 @@
+{
+ "model": "Q32",
+ "path": "<models_root>/Qwen2.5-32B-Instruct",
+ "n_param": 32763876352,
+ "device": "cuda",
+ "dtype": "torch.bfloat16",
+ "budget": 16000,
+ "torch": "2.7.1+cu126",
+ "mode": "full",
+ "corpus": "P5",
+ "views": [
+  "base",
+  "opin",
+  "probe",
+  "ren",
+  "strict",
+  "wang"
+ ],
+ "neigh_entites": 3468,
+ "neigh_deux_valides": 3451,
+ "vote_votesP6_P5_Q32.jsonl": {
+  "n": 0,
+  "tokens": 0,
+  "seconds": 0.0002124309539794922,
+  "tok_per_s": 0.0,
+  "tokens_total": 0,
+  "yes_ids": [
+   7414,
+   9454
+  ],
+  "no_ids": [
+   2308,
+   2753
+  ],
+  "example": null
+ }
+}

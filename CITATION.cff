@@ -1,0 +1,37 @@
+cff-version: 1.2.0
+message: "If you use this code or data, please cite the paper."
+title: "Reading or Remembering? Memory-Robust Fusion of LLM Extractors for Knowledge Base Construction"
+repository-code: "https://github.com/Stephbef/reading-or-remembering"
+license: MIT
+authors:
+  - family-names: Richard
+    given-names: Befoum Stephane
+  - family-names: Xia
+    given-names: Qi
+  - family-names: Du
+    given-names: Yang
+  - family-names: Xia
+    given-names: Hu
+  - family-names: Victor
+    given-names: Kombou
+  - family-names: Gavilla
+    given-names: Tsabeng Nguimgo Inesse
+preferred-citation:
+  type: article
+  title: "Reading or Remembering? Memory-Robust Fusion of LLM Extractors for Knowledge Base Construction"
+  journal: "IEEE Transactions on Knowledge and Data Engineering"
+  status: submitted
+  year: 2026
+  authors:
+    - family-names: Richard
+      given-names: Befoum Stephane
+    - family-names: Xia
+      given-names: Qi
+    - family-names: Du
+      given-names: Yang
+    - family-names: Xia
+      given-names: Hu
+    - family-names: Victor
+      given-names: Kombou
+    - family-names: Gavilla
+      given-names: Tsabeng Nguimgo Inesse
